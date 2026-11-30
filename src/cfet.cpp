@@ -622,19 +622,34 @@ void cfet_write_gds(const std::string& path, const std::string& cell_name, const
         }
     (void)zm0; (void)zbm0;
 
-    // ---- pin labels: one M0 signal-track node per external net
+    // ---- pin labels: one node per external net, on a pin site of
+    // cfet_add_ext_pin_points (spec 9): an M0 signal track first, else the
+    // middle M0 track, else M1 where it crosses an M0 track. A net whose only
+    // frontside M0 is the middle track used to get no label at all.
     {
-        std::set<long> sig;
+        std::set<long> sig, mid;
         for (long y : all_m0_signal(cfg)) sig.insert(y);
-        std::map<std::string, Arr> best;
+        for (long c : all_centres(cfg)) mid.insert(c);
+        const int z0 = zi(cfg, "M0"), z1 = zi(cfg, "M1");
+        auto rank = [&](const Arr& n) -> int {          // lower is better, -1 = not a pin site
+            if (n[2] == z0 && sig.count(n[1])) return 0;
+            if (n[2] == z0 && mid.count(n[1])) return 1;
+            if (z1 >= 0 && n[2] == z1 && (sig.count(n[1]) || mid.count(n[1]))) return 2;
+            return -1;
+        };
+        std::map<std::string, std::pair<int, Arr>> best;
         for (const auto& ne : res.net_edges) {
             for (const Arr* n : {&ne.second.first, &ne.second.second}) {
-                if ((*n)[2] != zi(cfg, "M0") || !sig.count((*n)[1])) continue;
-                if (!best.count(ne.first)) best[ne.first] = *n;
+                const int r = rank(*n);
+                if (r < 0) continue;
+                auto it = best.find(ne.first);
+                if (it == best.end() || r < it->second.first) best[ne.first] = {r, *n};
             }
         }
         for (const auto& kv : best)
-            if (res.ext_nets.count(kv.first)) S.labels.push_back({kv.first, (double)kv.second[0], (double)kv.second[1], "M0"});
+            if (res.ext_nets.count(kv.first))
+                S.labels.push_back({kv.first, (double)kv.second.second[0], (double)kv.second.second[1],
+                                    kv.second.first == 2 ? "M1" : "M0"});
     }
 
     // ---- write
