@@ -448,16 +448,16 @@ void cfet_write_gds(const std::string& path, const std::string& cell_name, const
     // ---- fixed geometry
     S.add("BOUNDARY", 0, 0, W, H);
     const long m0r = cl(cfg, "m0_rail_half"), bm0r = cl(cfg, "bm0_rail_half");
-    for (long k = 0; k <= R; k += 2) {                          // edge rails, full width centred on the edge
-        const long y = k * row_h(cfg);                           // (spec §2: half of each belongs to the neighbour)
+    for (long k = 0; k <= R; k += 2) {                          // edge rails on y = 0 (and y = H for DR)
+        const long y = k * row_h(cfg);                           // (clipped at the boundary below, spec §10)
         S.add("M0", 0, y - m0r, W, y + m0r);
         S.add("BM0", 0, y - bm0r, W, y + bm0r);
         S.labels.push_back({cfg.ground_net, W / 2.0, y == 0 ? m0r / 2.0 : H - m0r / 2.0, "M0"});   // inside the cell,
         S.labels.push_back({cfg.power_net, W / 2.0, y == 0 ? bm0r / 2.0 : H - bm0r / 2.0, "BM0"}); // apart from each other
     }
-    for (long c : all_centres(cfg)) {                          // centreline backside VSS, whole
+    for (long c : all_centres(cfg)) {                          // centreline backside VSS (hDR: on the top edge)
         S.add("BM0", 0, c - bm0r, W, c + bm0r);
-        S.labels.push_back({cfg.ground_net, W / 2.0, (double)c, "BM0"});
+        S.labels.push_back({cfg.ground_net, W / 2.0, c == H ? H - bm0r / 2.0 : (double)c, "BM0"});
     }
 
     for (long r = 0; r < R; ++r) {
@@ -660,6 +660,15 @@ void cfet_write_gds(const std::string& path, const std::string& cell_name, const
                                     kv.second.first == 2 ? "M1" : "M0"});
     }
 
+    // ---- half-shapes (spec §10): rails, MRW and middle-M0 pieces that straddle a cell
+    // edge shared with the neighbour are clipped at the boundary, so abutting cells add up
+    // to the whole shape. Contacts, taps and vias (MD, BMD, VD, BVD, ...) stay whole.
+    for (const char* l : {"M0", "BM0", "MRW"}) {
+        auto it = S.rects.find(l);
+        if (it == S.rects.end()) continue;
+        for (Rect& r : it->second) { r[1] = std::max<double>(r[1], 0); r[3] = std::min<double>(r[3], H); }
+    }
+
     // ---- write
     const auto& lm = cfg.specs.at("layer_map");
     const double unit_nm = C(cfg).at("unit_nm").get<double>();
@@ -701,8 +710,8 @@ void cfet_write_gds(const std::string& path, const std::string& cell_name, const
     // ---- hDR edge constraints (spec §8): an hDR cell (one row) has the MRW row and the
     // middle M0 track on its top edge, shared with the cell above. Every MRW slot and
     // middle-M0 piece it uses is listed as an x interval in nm, <cell>.edge.json next to
-    // the GDS, so PnR can keep the cell above off them. Shapes stay whole in the GDS (the
-    // DR edge rails are not clipped either).
+    // the GDS, so PnR can keep the cell above off them. In the GDS these shapes are the
+    // lower halves, clipped at the edge (top at y = H).
     if (R == 1) {
         std::string stem = path;
         if (stem.size() > 4 && stem.compare(stem.size() - 4, 4, ".gds") == 0) stem.resize(stem.size() - 4);
@@ -713,7 +722,7 @@ void cfet_write_gds(const std::string& path, const std::string& cell_name, const
             auto it = S.rects.find(l);
             if (it != S.rects.end())
                 for (const Rect& r : it->second)
-                    if (r[1] < c && r[3] > c) v.push_back({r[0] * unit_nm, r[2] * unit_nm});
+                    if (r[1] < c && r[3] >= c) v.push_back({r[0] * unit_nm, r[2] * unit_nm});
             std::sort(v.begin(), v.end());
             std::string s = "[";
             for (size_t i = 0; i < v.size(); ++i) {
