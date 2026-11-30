@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <limits>
@@ -76,6 +77,13 @@ bool is_cfet(const Config& cfg) { return cfg.specs.value("technology", std::stri
 long cfet_edge_m0_cost(const Config& cfg) {
     if (!is_cfet(cfg) || !cfet_flag(cfg, "route_edge_columns")) return 0;
     return C(cfg).value("edge_column_m0_cost", 0L);
+}
+long cfet_mid_track_cost(const Config& cfg, std::set<long>& ys) {
+    ys.clear();
+    if (!is_cfet(cfg)) return 0;
+    const long c = C(cfg).value("mid_track_cost", 0L);
+    if (c > 0) for (long y : all_centres(cfg)) ys.insert(y);
+    return c;
 }
 std::set<long> cfet_edge_column_xs(const Config& cfg, const RoutingGraph& g) {
     std::set<long> xs;
@@ -688,6 +696,36 @@ void cfet_write_gds(const std::string& path, const std::string& cell_name, const
     }
     record(f, 0x0700, {});
     record(f, 0x0400, {});
+    f.close();
+
+    // ---- hDR edge constraints (spec §8): an hDR cell (one row) has the MRW row and the
+    // middle M0 track on its top edge, shared with the cell above. Every MRW slot and
+    // middle-M0 piece it uses is listed as an x interval in nm, <cell>.edge.json next to
+    // the GDS, so PnR can keep the cell above off them. Shapes stay whole in the GDS (the
+    // DR edge rails are not clipped either).
+    if (R == 1) {
+        std::string stem = path;
+        if (stem.size() > 4 && stem.compare(stem.size() - 4, 4, ".gds") == 0) stem.resize(stem.size() - 4);
+        std::ofstream e(stem + ".edge.json");
+        const long c = centre_y(cfg, 0);
+        auto ivs = [&](const char* l) {
+            std::vector<std::pair<double, double>> v;
+            auto it = S.rects.find(l);
+            if (it != S.rects.end())
+                for (const Rect& r : it->second)
+                    if (r[1] < c && r[3] > c) v.push_back({r[0] * unit_nm, r[2] * unit_nm});
+            std::sort(v.begin(), v.end());
+            std::string s = "[";
+            for (size_t i = 0; i < v.size(); ++i) {
+                char b[64];
+                std::snprintf(b, sizeof b, "%s[%g, %g]", i ? ", " : "", v[i].first, v[i].second);
+                s += b;
+            }
+            return s + "]";
+        };
+        e << "{\n  \"cell\": \"" << cell_name << "\",\n  \"edge_y_nm\": " << c * unit_nm
+          << ",\n  \"mrw\": " << ivs("MRW") << ",\n  \"middle_m0\": " << ivs("M0") << "\n}\n";
+    }
 }
 
 }  // namespace aumedal

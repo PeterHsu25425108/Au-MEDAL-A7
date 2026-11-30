@@ -552,6 +552,8 @@ ObjSpec build_objective_spec(const Config& cfg, const RoutingGraph& g) {
     // CFET placer-todo R1: extra weight on M0 edges that touch a cell-edge column.
     const long edge_cost = cfet_edge_m0_cost(cfg);
     const std::set<long> edge_xs = cfet_edge_column_xs(cfg, g);
+    std::set<long> mid_ys;
+    const long mid_cost = cfet_mid_track_cost(cfg, mid_ys);   // hDR: middle M0 track on the cell edge
     const int zm0 = layer_index.count("M0") ? layer_index["M0"] : -1;
     std::map<Arr, std::vector<Arr>> adjm;
     for (const auto& e : g.edges) { adjm[e.first].push_back(e.second); adjm[e.second].push_back(e.first); }
@@ -593,6 +595,8 @@ ObjSpec build_objective_spec(const Config& cfg, const RoutingGraph& g) {
                     long length = std::labs(point[0] - a[0]) + std::labs(point[1] - a[1]);
                     if (edge_cost > 0 && sln == zm0 && (edge_xs.count(point[0]) || edge_xs.count(a[0])))
                         length += edge_cost;
+                    if (mid_cost > 0 && sln == zm0 && point[1] == a[1] && mid_ys.count(point[1]))
+                        length += mid_cost;
                     priorities.insert(priority);
                     mv.emplace_back(length, priority, std::make_pair(point, a));
                 }

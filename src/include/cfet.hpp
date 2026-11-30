@@ -57,6 +57,12 @@ void cfet_add_ext_pin_points(std::vector<Net>& nets, const Config& cfg,
 // node, so the router uses the edge columns only when that saves more M0 than the
 // cost (M1/M2 objectives still rank above it). Only with route_edge_columns.
 long cfet_edge_m0_cost(const Config& cfg);
+// hDR (cfet.rows = 1): the middle M0 track lies on the cell's top edge, shared with the
+// cell above, so every use becomes an edge constraint. cfet.mid_track_cost (config
+// units, 0 = off) is added to the M0-length objective weight of every M0 edge on it.
+// Like edge_column_m0_cost it acts only when the objective is optimised (not with
+// design_option.feasibility_only). Returns 0 and leaves ys empty when off.
+long cfet_mid_track_cost(const Config& cfg, std::set<long>& ys);
 // x of the two cell-edge columns, taken from the graph's M0 nodes; empty unless
 // route_edge_columns is set (then the outermost M0 nodes are the edge columns).
 std::set<long> cfet_edge_column_xs(const Config& cfg, const RoutingGraph& g);
